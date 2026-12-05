@@ -280,8 +280,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          RELEASE_NAME="$(git log -1 --format=%cs)"
-          TAG_NAME="repatch-${RELEASE_NAME}"
+          TAG_NAME="$(git rev-parse --short=9 HEAD)"
           mkdir -p upload
           find release-assets -type f -print0 | while IFS= read -r -d '' f; do
             base="$(basename "$f")"
@@ -294,8 +293,9 @@ jobs:
           done
           if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release create "$TAG_NAME" \
-              --title "$RELEASE_NAME" \
-              --notes "Azahar RF repatch build from ${GITHUB_SHA::7} (${RELEASE_NAME})."
+              --target "$GITHUB_SHA" \
+              --title "$TAG_NAME" \
+              --notes "Azahar RF repatch build of ${TAG_NAME}."
           fi
           mapfile -t existing < <(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
           for f in upload/*; do
