@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ["appimage", "gcc-nopch"]
+        target: ["appimage"]
     container:
       image: opensauce04/azahar-build-environment:latest
       options: -u 1001
@@ -66,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ["clang", "gcc-nopch"]
+        target: ["clang"]
     container:
       image: opensauce04/azahar-build-environment:latest
       options: -u 1001
@@ -275,7 +275,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           path: release-assets
-      - name: Create or update release
+      - name: Create release if missing and upload new assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -292,11 +292,25 @@ jobs:
             fi
             cp "$f" "$dest"
           done
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" upload/* --clobber
-            gh release edit "$TAG_NAME" --title "$RELEASE_NAME"
-          else
-            gh release create "$TAG_NAME" upload/* \
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" \
               --title "$RELEASE_NAME" \
               --notes "Azahar RF repatch build from ${GITHUB_SHA::7} (${RELEASE_NAME})."
           fi
+          mapfile -t existing < <(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
+          for f in upload/*; do
+            [[ -f "$f" ]] || continue
+            name="$(basename "$f")"
+            skip=false
+            for e in "${existing[@]+"${existing[@]}"}"; do
+              if [[ "$e" == "$name" ]]; then
+                skip=true
+                break
+              fi
+            done
+            if [[ "$skip" == true ]]; then
+              echo "skip existing asset: $name"
+            else
+              gh release upload "$TAG_NAME" "$f"
+            fi
+          done
