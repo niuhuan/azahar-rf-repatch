@@ -217,6 +217,39 @@ jobs:
             src/android/app/build.gradle.kts
           sed -i 's/>Azahar RF</>Azahar RE</' \
             src/android/app/src/vanilla/res/values/strings.xml
+      - name: Take GPU driver and shader runtime from upstream APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REPO: rfandango/azahar-rf
+        run: |
+          set -euo pipefail
+          UPSTREAM_TAG="$(gh release list -R "$UPSTREAM_REPO" --limit 30 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease | not) | .tagName' | grep -E '^[0-9a-f]{9}$' | head -n 1)"
+          echo "Upstream release: $UPSTREAM_TAG"
+          WORK="$RUNNER_TEMP/upstream-apk"
+          mkdir -p "$WORK"
+          gh release download "$UPSTREAM_TAG" -R "$UPSTREAM_REPO" -p '*.apk' -D "$WORK"
+          APK="$(ls "$WORK"/*.apk | head -n 1)"
+
+          DRIVER_DIR="$WORK/driver"
+          mkdir -p "$DRIVER_DIR"
+          unzip -p "$APK" assets/gpu_driver/meta.json > "$DRIVER_DIR/meta.json"
+          LIBRARY="$(jq -r .libraryName "$DRIVER_DIR/meta.json")"
+          unzip -p "$APK" "lib/arm64-v8a/$LIBRARY" > "$DRIVER_DIR/$LIBRARY"
+          (cd "$DRIVER_DIR" && zip -q "$WORK/gpu_driver.zip" meta.json "$LIBRARY")
+          echo "GPU driver: $(jq -r .name "$DRIVER_DIR/meta.json")"
+
+          RUNTIME_DIR="$WORK/shader_runtime"
+          for abi in arm64-v8a x86_64; do
+            mkdir -p "$RUNTIME_DIR/$abi"
+            for lib in librashader.so libc++_shared.so; do
+              unzip -p "$APK" "lib/$abi/$lib" > "$RUNTIME_DIR/$abi/$lib"
+              test -s "$RUNTIME_DIR/$abi/$lib"
+            done
+          done
+
+          echo "ORG_GRADLE_PROJECT_gpuDriver=$WORK/gpu_driver.zip" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_shaderRuntime=$RUNTIME_DIR" >> "$GITHUB_ENV"
       - name: Build
         run: JAVA_HOME=$JAVA_HOME_17_X64 ./.ci/android.sh
         env:
